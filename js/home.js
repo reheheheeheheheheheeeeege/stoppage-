@@ -43,7 +43,7 @@ export const home = {
 function menu() {
   const row = (ic, t, to) => { const b = h`<span style="width:30px;display:grid;place-items:center">${typeof ic === 'string' ? icon(ic, 22) : ic}</span><span class="strong g1 cut">${t}</span>${icon('Forward', 14, 'var(--faint)')}`; return to[0] === '#' ? h`<a class="tap r li" href="${to}">${b}</a>` : h`<button class="tap r li" data-act="${to}">${b}</button>`; };
   return h`<div class="panel">${row('House', 'Home', 'home')}${row('Pulse', 'Live now', 'live')}${row('Star', 'My Teams', go('following'))}${row('Search', 'Search', go('search'))}</div>
-    <div class="panel">${row('News', 'News', go('news'))}${row('Calendar', 'Pick a date', 'pick')}${row('Tv', 'On TV this week', go('tv'))}${row('Shirt', 'Lineup builder', go('lineup'))}${row('Gear', 'Settings and alerts', go('settings'))}</div>
+    <div class="panel">${row('Swap', 'Transfers', go('transfers'))}${row('News', 'News', go('news'))}${row('Calendar', 'Pick a date', 'pick')}${row('Tv', 'On TV this week', go('tv'))}${row('Shirt', 'Lineup builder', go('lineup'))}${row('Gear', 'Settings and alerts', go('settings'))}</div>
     ${heading('Competitions', h`<a class="small livec" style="padding:10px" href="${go('competitions')}">Edit</a>`)}<div class="panel" style="margin-bottom:30px">${S.leagues.map(s => Comps.bySlug[s]).filter(Boolean).map(x => row(crest(x.logo, 28), x.name, go('comp', x.slug)))}${row('Plus', 'Add competitions', go('competitions'))}</div>`;
 }
 function calendar(p) {

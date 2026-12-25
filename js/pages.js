@@ -4,6 +4,7 @@ import { h, S, save, flip, follows, mine, Comps, Kit, crest, icon, round, pill, 
 import { show, lists, openSheet, closeSheet, nav, know, known, toast } from './app.js';
 import { whyRating, sheetHead } from './match.js';
 import { shareEleven } from './share.js';
+import { clubDeals, dealActs, hasMarket } from './market.js';
 
 const wrap = (body, color) => h`<div class="bg" style="${color ? '--top:' + color : ''}"></div><div class="scroll"><div class="page">${body}</div></div>`;
 const plain = body => h`<div class="bg" style="--top:#063a08"></div><div class="scroll"><div class="page">${body}</div></div>`;
@@ -54,11 +55,11 @@ export const club = {
       Matches: () => { const ms = s.past ? x.results : x.fixtures.filter(m => m.phase !== 'done'), k = around(id + s.past, ms); return h`${seg(['Coming up', 'Results'], s.past, 'past')}${ms.length ? ms.map(m => h`<div class="panel" style="margin-bottom:8px"><p class="tiny c" style="padding-top:10px">${m.league}</p>${bigRow(m, { day: true, around: k })}</div>`) : empty('Nothing here', s.past ? 'No results yet.' : 'No upcoming matches are scheduled yet.')}`; },
       Table: () => show(p.load('t', () => (x.slug ? Feed.table(x.slug) : Promise.resolve([]))), g => (g.length ? tableBlock(p, (y => (y.length ? y : g))(g.filter(y => y.rows.some(r => r.team.id === id))), x.slug, [id]) : empty('No table here', "This team's competition doesn't have one."))),
       Squad: () => show(p.load('s', () => Feed.squad(x.slug, id)), q => (q.length ? [['G', 'Goalkeepers'], ['D', 'Defenders'], ['M', 'Midfielders'], ['F', 'Forwards']].map(([pos, n]) => { const g = q.filter(y => y.pos === pos); return g.length > 0 && h`${heading(n)}<div class="panel">${g.map(y => h`<a class="tap r li" href="${go('player', y.id, x.slug || 'all')}">${jersey(y.number, Kit.base(t), 38)}<span class="g1"><span class="strong cut" style="display:block">${y.name}</span><span class="small">${[y.country, y.age && `age ${y.age}`].filter(Boolean).join(', ')}</span></span>${[[y.stats.appearances || 0, 'played'], pos === 'G' ? [y.stats.saves || 0, 'saves'] : [y.stats.totalGoals || 0, 'goals']].map(([v, k]) => h`<span class="c" style="width:44px"><b class="num" style="display:block">${v}</b><span class="tiny">${k}</span></span>`)}</a>`)}</div>`; }) : empty('No squad list', "The feed doesn't have this team's players."))),
-      News: () => show(p.load('n', () => Feed.news(x.slug || 'all', id)), storyList),
+      Transfers: () => clubDeals(p, id, x.slug), News: () => show(p.load('n', () => Feed.news(x.slug || 'all', id)), storyList),
     };
-    return wrap(h`${top('', star(follows(id), t.name, 'team:' + id))}<div class="clubhead">${crest(t.logo, 66)}<div><h1 class="word cut2">${t.name}</h1>${x.standing && h`<div class="small" style="color:rgba(255,255,255,.84)">${x.standing}</div>`}</div></div>${tabs(['Overview', 'Matches', 'Table', 'Squad', 'News'], s.tab, 'tab')}<div style="height:6px"></div>${body[s.tab]()}`, Kit.deep(Kit.base(t)));
+    return wrap(h`${top('', star(follows(id), t.name, 'team:' + id))}<div class="clubhead">${crest(t.logo, 66)}<div><h1 class="word cut2">${t.name}</h1>${x.standing && h`<div class="small" style="color:rgba(255,255,255,.84)">${x.standing}</div>`}</div></div>${tabs(['Overview', 'Matches', 'Table', 'Squad', ...(hasMarket(x.slug) ? ['Transfers'] : []), 'News'], s.tab, 'tab')}<div style="height:6px"></div>${body[s.tab]()}`, Kit.deep(Kit.base(t)));
   },
-  act: { ...tableActs, tab: set('tab'), past: set('past') },
+  act: { ...tableActs, ...dealActs(p => p.deals?.data), tab: set('tab'), past: set('past') },
 };
 
 // ---- a player

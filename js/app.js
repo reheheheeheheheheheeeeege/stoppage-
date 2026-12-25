@@ -5,8 +5,9 @@ import { minuteOf, GOALS } from './model.js';
 import { home } from './home.js';
 import { game } from './match.js';
 import * as P from './pages.js';
+import { trade } from './market.js';
 
-const defs = { '': home, match: game, comp: P.comp, team: P.club, player: P.person, compare: P.versus, news: P.news, tv: P.tv, competitions: P.competitions, following: P.following, search: P.find, lineup: P.builder, settings: P.settings, welcome: P.welcome };
+const defs = { '': home, match: game, comp: P.comp, team: P.club, player: P.person, compare: P.versus, news: P.news, transfers: trade, tv: P.tv, competitions: P.competitions, following: P.following, search: P.find, lineup: P.builder, settings: P.settings, welcome: P.welcome };
 const $ = s => document.querySelector(s), side = $('#side'), main = $('#main'), dialog = $('#sheet');
 
 // ---- drawing: changes only what differs, so pictures don't flash and what you're typing stays put
