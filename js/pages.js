@@ -1,4 +1,4 @@
-import { Feed, clear as clearFeed, today, shift, iso, dayOf, sideOf, otherOf } from './feed.js';
+import { Feed, clear as clearFeed, today, shift, iso, dayOf, sideOf, otherOf, bare } from './feed.js';
 import { eleven } from './model.js';
 import { h, S, save, flip, follows, mine, Comps, Kit, crest, icon, round, pill, star, tabs, empty, heading, top, jersey, rate, dots, bigRow, storyList, statLine, dayName, monthName, shortDay, go } from './ui.js';
 import { show, lists, openSheet, closeSheet, nav, know, known, toast } from './app.js';
@@ -113,7 +113,7 @@ export const tv = {
 const compRow = (x, move) => h`<div class="r li2"><a class="tap li" href="${go('comp', x.slug)}">${crest(x.logo, 30)}<span class="strong cut2">${x.name}</span></a>${move && round('Up', `Move ${x.name} up`, 'up:' + x.slug)}${star(S.leagues.includes(x.slug), x.name, 'league:' + x.slug)}</div>`;
 export const competitions = {
   title: () => 'Competitions',
-  view(p) { const q = (p.s.q || '').trim().toLowerCase(), f = l => l.filter(x => x.name.toLowerCase().includes(q)), my = f(S.leagues.map(s => Comps.bySlug[s]).filter(Boolean)), rest = f(Comps.all.filter(x => !S.leagues.includes(x.slug)).sort((a, b) => a.name.localeCompare(b.name)));
+  view(p) { const q = bare(p.s.q), f = l => l.filter(x => bare(x.name).includes(q)), my = f(S.leagues.map(s => Comps.bySlug[s]).filter(Boolean)), rest = f(Comps.all.filter(x => !S.leagues.includes(x.slug)).sort((a, b) => a.name.localeCompare(b.name)));
     return plain(h`${top('Competitions')}${field('q', p.s.q, 'Find a league or cup')}${my.length > 0 && h`${heading('Following')}<div class="panel">${my.map((x, i) => compRow(x, i > 0 && !q))}</div>`}${rest.length > 0 && h`${heading('All competitions')}<div class="panel">${rest.map(x => compRow(x))}</div>`}${!my.length && !rest.length && empty(`No match for “${p.s.q}”`, 'Try a shorter name or the country.')}`); },
   act: { up(v) { const i = S.leagues.indexOf(v); if (i > 0) { S.leagues.splice(i, 1); S.leagues.splice(i - 1, 0, v); save(); } } },
 };

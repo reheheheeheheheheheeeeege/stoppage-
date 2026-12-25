@@ -48,6 +48,8 @@ export async function clear() { memory.clear(); if (self.caches) await caches.de
 // ---- small readers
 const list = x => (Array.isArray(x) ? x.filter(v => v && typeof v === 'object') : []);
 const str = x => (x == null ? '' : typeof x === 'object' ? '' : String(x));
+/** For matching typed names: "la liga" finds "LaLiga". */
+export const bare = x => str(x).normalize('NFD').replace(/[\u0300-\u036f\s.-]/g, '').toLowerCase();
 const int = x => { const n = parseFloat(x); return Number.isFinite(n) ? Math.trunc(n) : null; };
 const time = s => { const d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; };
 const hex = s => (/^[0-9a-f]{6}$/i.test(s || '') ? '#' + s : null);
@@ -195,9 +197,19 @@ export const Feed = {
   async leaders(slug) { return list((await json(`${SITE}/${slug}/statistics`, HOUR)).stats).map(c => ({ name: str(c.displayName), rows: list(c.leaders).filter(l => l.athlete).map(l => ({ id: str(l.athlete.id), name: str(l.athlete.displayName), team: team(l.athlete.team || {}), value: int(l.value) || 0, played: int((str(l.displayValue).match(/Matches: (\d+)/) || [])[1]) || 0 })) })).filter(c => c.rows.length); },
   async news(slug = 'all', id) { return stories((await json(`${SITE}/${slug}/news?limit=40${id ? '&team=' + id : ''}`, 5 * 60e3)).articles); },
   async team(id) {
-    const g = u => json(u, 60e3).then(matches).catch(() => []), [j, a, b] = await Promise.all([json(`${SITE}/all/teams/${id}`, HOUR), g(`${SITE}/all/teams/${id}/schedule`), g(`${SITE}/all/teams/${id}/schedule?fixture=true`)]);
-    if (!j.team) throw new Refused('Team not found'); const lg = j.team.defaultLeague || {};
-    return { team: team(j.team), slug: str(lg.slug) || str(lg.midsizeName).toLowerCase(), league: str(lg.name), standing: str(j.team.standingSummary), results: a.sort((x, y) => y.date - x.date), fixtures: b.sort(byDate) };
+    // The feed's own team address can't be read from a website, so the club's details come from its fixture list.
+    const u = `${SITE}/all/teams/${id}/schedule`, got = await Promise.allSettled([json(u, 60e3), json(u + '?fixture=true', 60e3)]), [past, next] = got.map(r => r.value || {});
+    if (got.every(r => r.status === 'rejected')) throw got[0].reason;
+    const events = [...list(next.events), ...list(past.events)], mine = past.team || next.team;
+    if (!mine) throw new Refused('Team not found');
+    const seen = events.flatMap(e => list(e.competitions).flatMap(c => list(c.competitors))).find(c => str(c.team?.id) === id)?.team || {};
+    // Home league: the national division a club plays most in, or the usual competition of a national side.
+    const often = {}; for (const e of events) { const k = str(e.league?.slug); if (k && k !== 'club.friendly' && k !== 'fifa.friendly') often[k] = (often[k] || 0) + 1; }
+    const order = Object.keys(often).sort((x, y) => often[y] - often[x]), slug = (!mine.isNational && order.find(k => /^[a-z]+\.\d$/.test(k))) || order[0] || '';
+    const t = team({ ...seen, ...mine });
+    // Clubs in black or white need their second colour, which only the league's matches carry.
+    if (/^#(0{6}|f{6})$/i.test(t.color || '') && !t.alt && slug) t.alt = (await json(`${SITE}/${slug}/scoreboard`, HOUR).then(matches).catch(() => [])).flatMap(m => [m.home.team, m.away.team]).find(x => x.id === id)?.alt || t.alt;
+    return { team: t, slug, league: str(events.find(e => e.league?.slug === slug)?.league?.name), standing: str(mine.standingSummary), results: matches(past).sort((x, y) => y.date - x.date), fixtures: matches(next).sort(byDate) };
   },
   async squad(slug, id) { return list((await json(`${SITE}/${slug || 'all'}/teams/${id}/roster`, HOUR)).athletes).map(a => ({ id: str(a.id), name: str(a.displayName), number: str(a.jersey), pos: str(a.position?.abbreviation), age: int(a.age), country: str(a.citizenship), stats: Object.fromEntries(list(a.statistics?.splits?.categories).flatMap(c => list(c.stats)).map(s => [s.name, int(s.value) || 0])) })); },
   async player(id, hint) {
@@ -212,7 +224,7 @@ export const Feed = {
   async search(q) {
     const e = encodeURIComponent(q.trim()), g = t => json(`${WEB}/common/v3/search?query=${e}&limit=20&type=${t}`, 60e3).then(j => list(j.items).filter(i => i.sport === 'soccer'));
     const [l, t, p] = await Promise.all([Feed.leagues().catch(() => []), g('team'), g('player')]);
-    return [...l.filter(x => x.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6).map(league => ({ is: 'L', league })), ...t.map(i => ({ is: 'T', team: team(i), slug: str(i.defaultLeagueSlug).toLowerCase() })),
+    return [...l.filter(x => bare(x.name).includes(bare(q))).slice(0, 6).map(league => ({ is: 'L', league })), ...t.map(i => ({ is: 'T', team: team(i), slug: str(i.defaultLeagueSlug).toLowerCase() })),
       ...p.map(i => ({ is: 'P', id: str(i.id), name: str(i.displayName), team: str(list(i.teamRelationships)[0]?.displayName), slug: str(i.defaultLeagueSlug).toLowerCase(), flag: str(i.flag?.href), pos: str(i.position?.displayName) }))];
   },
   async form(slug) { const now = new Date(), ym = n => iso(new Date(now.getFullYear(), now.getMonth() + n, 1)).slice(0, 7), out = {}; const all = (await Promise.all([ym(-1), ym(0)].map(m => Feed.month(slug, m).catch(() => [])))).flat().filter(m => m.phase === 'done').sort(byDate);
