@@ -17,12 +17,19 @@ export function titles(adj, now = new Date()) {
   return [name(adj, `summer ${y}`), name(adj, `winter ${y}–${String(y + 1).slice(2)}`)];
 }
 
+const parts = ['player', 'flag', 'pos', 'from', 'to', 'fee', 'value', 'kind', 'date', 'url', 'until', 'said'];
+export const pack = l => l.map(m => parts.map(k => m[k]));
+/** A copy of the lists that comes with the site, for when Wikipedia can't answer. */
+const saved = async slugs => { const all = await Promise.all(slugs.map(async s => { const r = await fetch(`data/${s}.json`); if (!r.ok) throw new Error('no copy'); return r.json(); })); return { at: all.map(x => x.at).sort()[0], lists: all.flatMap(x => x.lists.map(l => l.map(m => Object.fromEntries(parts.map((k, i) => [k, m[i]]))))) }; };
+
 let quiet = 0;
 export async function pages(names) {
   // Wikipedia says how long to wait when it's busy. Until then, don't ask again.
   if (Date.now() < quiet) throw new Error('waiting');
-  const r = await fetch('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', redirects: '1', format: 'json', formatversion: '2', origin: '*', maxage: '21600', smaxage: '21600', titles: names.join('|') }));
-  if (!r.ok) { quiet = Date.now() + 1000 * Math.min(600, Math.max(60, parseInt(r.headers.get('retry-after')) || 0)); throw new Error('Wikipedia answered ' + r.status); }
+  let r; const rest = s => { quiet = Date.now() + 1000 * Math.min(600, Math.max(60, s || 0)); };
+  // A refusal can arrive as a failed request, because the browser hides the reason.
+  try { r = await fetch('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', redirects: '1', format: 'json', formatversion: '2', origin: '*', maxage: '21600', smaxage: '21600', titles: names.join('|') })); } catch (e) { if (navigator.onLine) rest(); throw e; }
+  if (!r.ok) { rest(parseInt(r.headers.get('retry-after'))); throw new Error('Wikipedia answered ' + r.status); }
   const q = (await r.json()).query || {}, from = Object.fromEntries((q.redirects || []).map(x => [x.to, x.from]));
   return (q.pages || []).map(p => ({ title: from[p.title] || p.title, text: p.revisions?.[0]?.slots?.main?.content || '' })).filter(p => p.text);
 }
@@ -151,10 +158,10 @@ const clubs = () => keep('clubs', async () => {
 });
 /** Deals from the lists of these leagues, newest first. */
 export const market = slugs => keep(slugs.join(), async () => {
-  const names = markets.filter(m => slugs.includes(m.slug)).flatMap(m => titles(m.adj)), [texts, c] = await Promise.all([pages(names), clubs()]), y = new Date().getFullYear() - (new Date().getMonth() >= 5 ? 0 : 1), early = `${y - 1}-11-01`;
-  const moves = merge(texts.map(t => read(t.text)).filter(l => !stale(l, early)).flat().map(m => { const a = c.find(m.from), b = c.find(m.to); return { ...m, date: m.date >= early ? m.date : '', fromId: a?.id || '', toId: b?.id || '' }; }));
+  const names = markets.filter(m => slugs.includes(m.slug)).flatMap(m => titles(m.adj)), [got, c] = await Promise.all([pages(names).then(t => ({ at: '', lists: t.map(x => read(x.text)) })).catch(e => saved(slugs).catch(() => { throw e; })), clubs()]), y = new Date().getFullYear() - (new Date().getMonth() >= 5 ? 0 : 1), early = `${y - 1}-11-01`;
+  const moves = merge(got.lists.filter(l => !stale(l, early)).flat().map(m => { const a = c.find(m.from), b = c.find(m.to); return { ...m, date: m.date >= early ? m.date : '', fromId: a?.id || '', toId: b?.id || '' }; }));
   moves.forEach((m, i) => { m.id = `${slugs[0]}-${i}`; m.a = c.byId.get(m.fromId); m.b = c.byId.get(m.toId); });
-  return moves.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  moves.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); moves.copied = got.at; if (got.at) setTimeout(() => held.delete(slugs.join()), 10 * 60e3); return moves;
 });
 /** A top-five league shares one download with the other four. */
 export const marketOf = slug => market(!slug || topFive.includes(slug) ? topFive : [slug]);
