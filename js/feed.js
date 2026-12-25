@@ -1,7 +1,7 @@
 // Loads and reads the public score feed. Everything is optional: the feed leaves things out often.
 import { why, rating, xg, minutes } from './model.js';
 
-const SITE = 'https://site.api.espn.com/apis/site/v2/sports/soccer', WEB = 'https://site.web.api.espn.com/apis';
+const HOST = 'https://site.web.api.espn.com/', SPARE = 'https://site.api.espn.com/', WEB = HOST + 'apis', SITE = WEB + '/site/v2/sports/soccer';
 export const CDN = 'https://a.espncdn.com/i';
 const HOUR = 3600e3;
 
@@ -18,8 +18,14 @@ export async function json(url, age = 20e3, { side = false, old = true } = {}) {
   const p = (async () => {
     let r;
     try {
-      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20e3);
-      try { r = await fetch(url, { signal: stop.signal, cache: age === 0 ? 'no-cache' : 'default' }); if (r.ok) { const text = await r.text(); r = { ok: true, text }; } } finally { clearTimeout(t); }
+      const get = async u => {
+        const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20e3);
+        try { const a = await fetch(u, { signal: stop.signal, cache: age === 0 ? 'no-cache' : 'default' }); return a.ok ? { ok: true, text: await a.text() } : a; } finally { clearTimeout(t); }
+      };
+      // Both addresses carry the same feed, so the second stands in when the first has a problem.
+      const spare = url.startsWith(HOST) && (() => get(url.replace(HOST, SPARE)));
+      try { r = await get(url); } catch (e) { if (!spare) throw e; r = await spare(); }
+      if (!r.ok && spare && (r.status === 403 || r.status === 429 || r.status >= 500)) r = await spare().catch(() => r);
     } catch (e) {
       if (!side) net.offline = true;
       const c = old && await shelf(), hit = c && await c.match(url).catch(() => null);
@@ -173,7 +179,7 @@ export function feedDays(day) { const [y, m, d] = day.split('-').map(Number), f 
 export const Feed = {
   async day(day, fresh) { const r = await Promise.all(feedDays(day).map(d => json(`${SITE}/all/scoreboard?dates=${d}&limit=1000`, fresh ? 0 : 25e3))); return uniq(r.flatMap(matches), m => m.id).filter(m => dayOf(m.date) === day).sort(byDate); },
   async detail(id, fresh) { const d = detail(await json(`${SITE}/all/summary?event=${encodeURIComponent(id)}`, fresh ? 0 : 20e3)); if (!d) throw new Refused('No details'); return d; },
-  async leagues() { return list((await json('https://site.api.espn.com/apis/site/v2/leagues/dropdown?sport=soccer&limit=500', 24 * HOUR)).leagues).map(l => ({ id: str(l.id), slug: str(l.slug), name: nice[l.slug] || str(l.shortName) || str(l.name), logo: l.alternateId ? `${CDN}/leaguelogos/soccer/500/${l.alternateId}.png` : '' })); },
+  async leagues() { return list((await json(WEB + '/site/v2/leagues/dropdown?sport=soccer&limit=500', 24 * HOUR)).leagues).map(l => ({ id: str(l.id), slug: str(l.slug), name: nice[l.slug] || str(l.shortName) || str(l.name), logo: l.alternateId ? `${CDN}/leaguelogos/soccer/500/${l.alternateId}.png` : '' })); },
   async table(slug) { return table(await json(`${WEB}/v2/sports/soccer/${slug}/standings`, 60e3)); },
   async month(slug, ym) { return matches(await json(`${SITE}/${slug}/scoreboard?dates=${ym.replace('-', '')}&limit=400`, 60e3)).sort(byDate); },
   async bracket(slug) {
