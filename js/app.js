@@ -1,6 +1,6 @@
 // Pages, moving between them, keeping scores fresh, alerts while open.
 import { Feed, net, today, iso } from './feed.js';
-import { h, S, save, flip, follows, empty, spin, pill, Comps, go, Kit, last, minute, icon } from './ui.js';
+import { h, S, save, flip, follows, empty, spin, pill, Comps, go, Kit, last, minute, icon, loadFaces } from './ui.js';
 import { minuteOf, GOALS } from './model.js';
 import { home } from './home.js';
 import { game } from './match.js';
@@ -128,5 +128,6 @@ setInterval(() => { const n = Date.now(); if (n - lastWatch > (busy ? 30e3 : 300
 let day = today(); const wake = () => { if (document.visibilityState !== 'visible') return; if (day !== today()) { day = today(); first = ''; } all(); const n = Date.now(); shown.side?.tick(n); shown.main?.tick(n); };
 document.addEventListener('visibilitychange', wake); addEventListener('online', () => { net.offline = false; shown.side?.fresh(); shown.main?.fresh(); }); addEventListener('offline', () => { net.offline = true; all(); });
 export const redraw = all;
+loadFaces().then(all).catch(() => {}); addEventListener('noface', all);
 Feed.leagues().then(l => { if (l.length) { Comps.set(l); all(); } }).catch(() => {});
 route();

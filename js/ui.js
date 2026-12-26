@@ -35,7 +35,7 @@ export function crest(url, s, spare = '', cls = '') {
   const white = /league.*\/500(-dark)?\/(22|2410)\.png/.test(t[0]); return h`<img class="crest ${white ? 'white' : ''} ${cls}" src="${t[0]}" data-next="${t.slice(1).join(' ')}" data-s="${s}" width="${s}" height="${s}" alt="" loading="lazy" decoding="async">`;
 }
 document.addEventListener('error', e => {
-  const i = e.target; if (!i.classList?.contains('crest')) { if (i.tagName === 'IMG') i.remove(); return; }
+  const i = e.target; if (!i.classList?.contains('crest')) { if (i.closest?.('.face')) { if (navigator.onLine) { bad.add(i.src); dispatchEvent(new Event('noface')); } else i.remove(); return; } if (i.tagName === 'IMG') i.remove(); return; }
   if (navigator.onLine) bad.add(i.src); const n = (i.dataset.next || '').split(' ').filter(Boolean); i.classList.remove('white');
   if (n.length) { i.dataset.next = n.slice(1).join(' '); i.src = n[0]; } else i.outerHTML = icon('Shield', i.dataset.s, 'var(--faint)');
 }, true);
@@ -50,7 +50,24 @@ export const Kit = {
   base(t) { const a = t?.color, b = t?.alt; if (!a) return b || '#4f6b8a'; const l = lum(rgb(a)), k = b ? lum(rgb(b)) : 1; return (l > 0.85 || l < 0.004) && b && k >= 0.004 && k <= 0.85 ? b : a; },
   pair(H, A) { const x = this.base(H), ok = y => y && gap(this.deep(x), this.deep(y)) > 0.05 && gap(this.bright(x), this.bright(y)) > 0.05; return [x, [this.base(A), A.alt, A.color, '#4f6b8a'].find(ok) || '#b98a2e']; },
 };
-export const jersey = (n, color, s) => { const ink = Kit.dark(color) ? '#10151c' : '#fff'; return h`<span class="jersey" style="width:${s}px;height:${s}px;color:${ink}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M33 6C40 17 60 17 67 6L97 22L87 46L77 41V95H23V41L13 46L3 22Z" fill="${color}" stroke="${ink}" stroke-opacity=".35" stroke-width="${100 / s}"/><path d="M23 41L27 24M77 41L73 24" stroke="${ink}" stroke-opacity=".3" stroke-width="${100 / s}"/></svg><b style="font-size:${s * 0.42}px">${n}</b></span>`; };
+const shirt = (n, color, s) => { const ink = Kit.dark(color) ? '#10151c' : '#fff'; return h`<span class="jersey" style="width:${s}px;height:${s}px;color:${ink}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M33 6C40 17 60 17 67 6L97 22L87 46L77 41V95H23V41L13 46L3 22Z" fill="${color}" stroke="${ink}" stroke-opacity=".35" stroke-width="${100 / s}"/><path d="M23 41L27 24M77 41L73 24" stroke="${ink}" stroke-opacity=".3" stroke-width="${100 / s}"/></svg><b style="font-size:${s * 0.42}px">${n}</b></span>`; };
+// ---- player photos: free ones from Wikimedia Commons, cut to the face, or the score feed's own
+let faces = {}, credits = null;
+export const loadFaces = async () => { const r = await fetch('data/faces.json'); if (r.ok) faces = await r.json(); };
+export const loadCredits = async () => (credits ||= await fetch('data/credits.json').then(r => (r.ok ? r.json() : {})));
+const widths = [120, 250, 330, 500, 960], wiki = (f, w) => { const [a, b, name] = [f[0], f.slice(0, 2), encodeURIComponent(f.slice(3))]; return `https://thumb.wikimedia.org/wikipedia/commons/thumb/${a}/${b}/${name}/${w}px-${name}`; };
+/** A round photo, or nothing when there isn't one. */
+export function face(id, color, s) {
+  const f = Object.hasOwn(faces, id) && faces[id]; if (!f) return '';
+  const px = s * Math.min(3, devicePixelRatio || 1), box = h`width:${s}px;height:${s}px;background:${color}`;
+  if (f === 1) { const u = `https://a.espncdn.com/combiner/i?img=/i/headshots/soccer/players/full/${id}.png&w=${px > 160 ? 400 : 200}&h=${px > 160 ? 290 : 145}`; return bad.has(u) ? '' : h`<span class="face" style="${box}"><img src="${u}" alt="" decoding="async" style="height:100%;left:50%;transform:translateX(-50%)"></span>`; }
+  // x, y and size of the face as thousandths of the photo's width, then the widest copy there is.
+  const [file, x, y, z, most] = f, w = widths.find(v => v >= (px * 1000) / z && v <= most) || most, u = wiki(file, w); if (bad.has(u)) return '';
+  return h`<span class="face" style="${box}"><img src="${u}" alt="" decoding="async" referrerpolicy="no-referrer" style="width:${100000 / z}%;left:${(-100 * x) / z}%;top:${(-100 * y) / z}%"></span>`;
+}
+/** The player's photo, or a shirt in club colours with the squad number. */
+export const jersey = (n, color, s, id) => (id && face(id, color, s)) || shirt(n, color, s);
+export const credit = id => { const f = Object.hasOwn(faces, id) && faces[id]; if (!f || f === 1) return ''; const c = credits?.[id]; return h`<p class="tiny c" style="padding:12px 26px 24px">Photo: <a class="livec" href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(f[0].slice(3))}" target="_blank" rel="noopener noreferrer">${c?.[0] || 'Wikimedia Commons'}</a>${c?.[1] && `, ${c[1]}`}, cropped</p>`; };
 export const rate = r => h`<span class="rate" style="background:${r >= 9 ? '#2c7be5' : r >= 7 ? '#1f8a4c' : r >= 6 ? '#b06a00' : '#c43c42'}">${r.toFixed(1)}</span>`;
 export const dots = f => h`<span class="dots" role="img" aria-label="Form ${[...f].map(c => ({ W: 'won', L: 'lost', D: 'drew' }[c])).join(', ')}">${[...f].map(c => h`<i style="background:var(--${{ W: 'win', L: 'loss', D: 'draw' }[c]})">${c}</i>`)}</span>`;
 const ball = (c, miss) => { const p = [0, 1, 2, 3, 4].map(i => { const a = ((-90 + i * 72) * Math.PI) / 180; return [Math.cos(a), Math.sin(a)]; }); return h`<circle cx="50" cy="50" r="46" fill="${c}"/><path d="M${p.map(([x, y]) => `${50 + 17 * x} ${50 + 17 * y}`).join('L')}Z" fill="#000c00"/><path d="${p.map(([x, y]) => `M${50 + 17 * x} ${50 + 17 * y}L${50 + 44 * x} ${50 + 44 * y}`).join('')}" stroke="#000c00" stroke-width="7"/>${miss && h`<path d="M10 90L90 10" stroke="#ff4d57" stroke-width="12"/>`}`; };
