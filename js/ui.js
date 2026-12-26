@@ -35,7 +35,7 @@ export function crest(url, s, spare = '', cls = '') {
   const white = /league.*\/500(-dark)?\/(22|2410)\.png/.test(t[0]); return h`<img class="crest ${white ? 'white' : ''} ${cls}" src="${t[0]}" data-next="${t.slice(1).join(' ')}" data-s="${s}" width="${s}" height="${s}" alt="" loading="lazy" decoding="async">`;
 }
 document.addEventListener('error', e => {
-  const i = e.target; if (!i.classList?.contains('crest')) { if (i.closest?.('.face')) { if (navigator.onLine) { bad.add(i.src); dispatchEvent(new Event('noface')); } else i.remove(); return; } if (i.tagName === 'IMG') i.remove(); return; }
+  const i = e.target; if (!i.classList?.contains('crest')) { if (i.closest?.('.face')) { if (navigator.onLine) { bad.add(i.src); setTimeout(() => bad.delete(i.src), 60e3); dispatchEvent(new Event('noface')); } else i.remove(); return; } if (i.tagName === 'IMG') i.remove(); return; }
   if (navigator.onLine) bad.add(i.src); const n = (i.dataset.next || '').split(' ').filter(Boolean); i.classList.remove('white');
   if (n.length) { i.dataset.next = n.slice(1).join(' '); i.src = n[0]; } else i.outerHTML = icon('Shield', i.dataset.s, 'var(--faint)');
 }, true);
