@@ -100,7 +100,7 @@ document.addEventListener('touchend', e => {
 // ---- notices and alerts while the site is open
 export function toast(text, ms = 6000, to) { const d = document.createElement(to ? 'a' : 'div'); d.className = 'toast'; d.textContent = text; if (to) d.href = to; $('#toasts').append(d); setTimeout(() => d.remove(), ms); }
 const before = new Map();
-const line = m => `${m.home.team.short} ${m.home.score || 0}-${m.away.score || 0} ${m.away.team.short}`, reds = m => m.events.filter(e => e.kind === 'red');
+const line = m => `${m.home.team.short} ${m.home.score || 0}-${m.away.score || 0} ${m.away.team.short}`, reds = m => m.events.filter(e => e.kind === 'red'), yellows = m => m.events.filter(e => e.kind === 'yellow');
 export function changes(o, m) {
   const out = [], names = `${m.home.team.short} against ${m.away.team.short}`; if (!o) return out;
   if (o.phase === 'before' && m.phase === 'live') out.push(['kickoff', 'Kick-off', names]);
@@ -109,15 +109,35 @@ export function changes(o, m) {
     for (const k of ['home', 'away']) if ((m[k].score || 0) > (o[k].score || 0)) out.push(['goals', `Goal for ${m[k].team.short}`, line(m) + who(m[k])]);
     if ((m.home.score || 0) < (o.home.score || 0) || (m.away.score || 0) < (o.away.score || 0)) out.push(['goals', 'Goal ruled out', line(m)]);
     if (reds(m).length > reds(o).length) { const r = reds(m).pop(); out.push(['cards', `Red card for ${(r.teamId === m.home.team.id ? m.home : m.away).team.short}`, `${r.who} ${minute(r.minute)}\n${line(m)}`]); }
+    const sent = reds(m).slice(reds(o).length).map(e => e.who), fresh = yellows(m).slice(yellows(o).length).filter(e => !sent.includes(e.who));
+    for (const s of [m.home, m.away]) { const g = fresh.filter(e => e.teamId === s.team.id); if (g.length) out.push(['yellow', `Yellow card for ${s.team.short}`, `${g.map(e => `${e.who} ${minute(e.minute)}`.trim()).join(', ')}\n${line(m)}`]); }
+    if (o.label !== 'Penalties' && m.phase === 'live' && m.label === 'Penalties') out.push(['final', 'Penalty shoot-out', line(m)]);
     if (o.label !== 'Half time' && m.label === 'Half time') out.push(['final', 'Half time', line(m)]);
     if (o.phase !== 'done' && m.phase === 'done') out.push(['final', m.label === 'Full time' ? m.label : `Full time after ${m.label.toLowerCase()}`, line(m) + (m.home.pens != null ? ` (${m.home.pens}-${m.away.pens} on penalties)` : '')]);
   }
   if (o.phase !== 'off' && m.phase === 'off') out.push(['final', m.label, names]); return out;
 }
+// Penalties given and missed are only in the full match feed, never in the list of scores.
+const words = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').split(/[^a-z]+/).filter(w => w.length > 3);
+export function penalties(o, d) {
+  const m = d.match, now = { given: d.lines.filter(l => l.text.startsWith('Penalty conceded by')).sort((a, b) => a.seq - b.seq), missed: d.events.filter(e => e.kind === 'miss' && !e.shootout), no: d.lines.filter(l => l.text.includes('Decision: No Penalty')).sort((a, b) => a.seq - b.seq) }, out = [];
+  const counts = { given: now.given.length, missed: now.missed.length, no: now.no.length }; if (!o || S.hide) return { counts, out };
+  const at = x => (x ? minute(x) : m.label), l = now.given.at(-1), taken = Math.max(-1, ...d.lines.filter(x => x.type.startsWith('penalty')).map(x => x.seq));
+  // One that has already been taken needs no warning: the goal or the miss says it.
+  if (counts.given > o.given && l.seq > taken) {
+    const by = l.text.slice(20).split(')')[0], cut = by.lastIndexOf('('), fit = s => words(by.slice(cut + 1)).filter(w => words(`${s.team.name} ${s.team.short}`).some(x => x.startsWith(w))).length, h = fit(m.home), a = fit(m.away);
+    out.push(['pens', h === a ? 'Penalty given' : `Penalty for ${(h > a ? m.away : m.home).team.short}`, `Given away by ${by.slice(0, cut).trim()} ${at(l.minute)}\n${line(m)}`]);
+  }
+  for (const e of now.missed.slice(o.missed)) out.push(['pens', `Penalty ${e.text.startsWith('Penalty saved') ? 'saved' : 'missed'}, ${(e.teamId === m.home.team.id ? m.home : m.away).team.short}`, `${e.who} ${at(e.minute)}\n${line(m)}`]);
+  if (counts.no > o.no) { const x = now.no.at(-1); out.push(['pens', 'No penalty after video review', `${x.text.split('No Penalty ')[1]?.replace(/\.$/, '') || ''} ${at(x.minute)}\n${line(m)}`]); }
+  return { counts, out };
+}
+const spots = new Map();
 const soon = m => m.phase === 'live' || (m.phase === 'before' && m.date - Date.now() < 5 * 60e3 && Date.now() - m.date < 4 * 3600e3);
 async function watch() {
   if (!S.alerts.length || !(S.teams.length || S.pinned.length)) return; let ms; try { const t = today(), late = new Date().getHours() < 4 ? iso(new Date(Date.now() - 864e5)) : null; ms = (await Promise.all([t, late].filter(Boolean).map(d => Feed.day(d)))).flat(); } catch { return; }
   for (const m of ms) if (follows(m.home.team.id) || follows(m.away.team.id) || S.pinned.includes(m.id)) { for (const [k, t, b] of changes(before.get(m.id), m)) if (S.alerts.includes(k)) tell(t, b, m.id); before.set(m.id, m); }
+  if (S.alerts.includes('pens')) await Promise.all(ms.filter(m => before.has(m.id) && m.phase === 'live').slice(0, 6).map(async m => { try { const { counts, out } = penalties(spots.get(m.id), await Feed.detail(m.id, true)); spots.set(m.id, counts); for (const [, t, b] of out) tell(t, b, m.id); } catch { /* next look */ } }));
   busy = ms.some(m => before.has(m.id) && soon(m));
 }
 let busy = true, lastWatch = 0; const sw = navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null);

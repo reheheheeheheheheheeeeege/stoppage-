@@ -84,9 +84,11 @@ export const last = n => n.split(' ').pop();
 
 // ---- saved on this device only
 const starting = ['eng.1', 'esp.1', 'uefa.champions', 'usa.1', 'mex.1', 'eng.fa', 'eng.league_cup', 'esp.copa_del_rey', 'uefa.europa', 'uefa.europa.conf', 'concacaf.leagues.cup', 'ita.1', 'ger.1', 'fra.1', 'fifa.world'];
-const base = { teams: [], leagues: starting, players: [], pinned: [], closed: [], muted: [], elevens: [], seen: {}, welcomed: false, hide: false, odds: true, way: 0, alerts: ['kickoff', 'goals', 'cards', 'final'], notify: false };
+const base = { teams: [], leagues: starting, players: [], pinned: [], closed: [], muted: [], elevens: [], seen: {}, welcomed: false, hide: false, odds: true, way: 0, alerts: ['kickoff', 'goals', 'pens', 'yellow', 'cards', 'final'], alerts2: false, notify: false };
 export const S = (() => { try { return { ...structuredClone(base), ...JSON.parse(localStorage.getItem('stoppage') || '{}') }; } catch { return structuredClone(base); } })();
 export const save = () => { try { localStorage.setItem('stoppage', JSON.stringify(S)); } catch { /* private window: settings last until it closes */ } };
+// Yellow cards and penalties came later: they start on, unless the alerts nearest to them were switched off.
+if (!S.alerts2) { S.alerts2 = true; for (const [k, near] of [['yellow', 'cards'], ['pens', 'goals']]) if (S.alerts.includes(near) && !S.alerts.includes(k)) S.alerts.push(k); save(); }
 export const flip = (key, v, id = x => x) => { const i = S[key].findIndex(x => id(x) === id(v)); if (i >= 0) S[key].splice(i, 1); else S[key].push(v); save(); };
 export const follows = id => S.teams.some(t => t.id === id);
 export const mine = m => follows(m.home.team.id) || follows(m.away.team.id);
