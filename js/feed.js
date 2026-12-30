@@ -97,7 +97,7 @@ const row = e => {
 const table = j => (list(j.children).length ? list(j.children) : [j]).map(g => ({ name: str(g.name), rows: list(g.standings?.entries).map(row).sort((a, b) => (a.rank || 999) - (b.rank || 999)) })).filter(g => g.rows.length);
 
 const stories = items => uniq(list(items).filter(a => !a.premium && a.type !== 'Media' && a.headline).map(a => {
-  const im = list(a.images); return { id: str(a.id), title: str(a.headline), blurb: str(a.description), image: str((im.find(i => i.type === 'header') || im[0])?.url), url: str(a.links?.web?.href) || str(a.links?.web?.href?.href) || `https://www.espn.com/soccer/story/_/id/${str(a.id)}`, at: time(a.published) };
+  const im = list(a.images); return { id: str(a.id), title: str(a.headline), blurb: str(a.description), image: str((im.find(i => i.type === 'header') || im[0])?.url), url: str(a.links?.web?.href) || str(a.links?.web?.href?.href) || `https://www.espn.com/soccer/story/_/id/${str(a.id)}`, at: time(a.published), teams: list(a.categories).filter(c => c.type === 'team').map(c => str(c.teamId)) };
 }), s => s.id);
 
 const past = e => {

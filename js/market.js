@@ -2,7 +2,7 @@
 import { Feed, bare } from './feed.js';
 import { h, S, crest, icon, round, pill, tabs, empty, heading, top, dayName, safe, storyList, go } from './ui.js';
 import { show, openSheet, closeSheet, nav, toast } from './app.js';
-import { markets, topFive, marketOf, homeOf, deals, inLeague } from './moves.js';
+import { markets, topFive, marketOf, homeOf, deals, inLeague, dealsOf, teamTalk } from './moves.js';
 
 const words = { buy: 'Transfer', free: 'Free transfer', loan: 'Loan', back: 'Back from loan', over: 'Retired' }, places = { GK: 'Goalkeeper', DF: 'Defender', MF: 'Midfielder', FW: 'Forward' };
 const face = f => (f ? `https://a.espncdn.com/i/teamlogos/countries/500/${f.toLowerCase()}.png` : '');
@@ -28,23 +28,26 @@ export const dealActs = pick => ({
 });
 
 const gossip = () => Promise.all(['all', ...topFive, 'usa.1'].map(s => Feed.news(s).catch(() => []))).then(x => x.flat().filter((y, i, a) => a.findIndex(z => z.id === y.id) === i && /transfer|signs? |signing|loan|bid |fee|target|swap/i.test(y.title)).sort((a, b) => b.at - a.at));
+/** Transfer stories about these teams from the last two weeks, newest first. */
+const teamNews = ids => Promise.all(ids.slice(0, 12).map(id => Feed.news('all', id).then(l => teamTalk(l, id)).catch(() => []))).then(x => x.flat().filter((y, i, a) => a.findIndex(z => z.id === y.id) === i && Date.now() - y.at < 14 * 864e5).sort((a, b) => b.at - a.at));
 const names = ['Latest', 'Biggest', 'My teams', 'Rumours'];
 export const trade = {
-  start(p) { p.s = { tab: 0, slug: '', kind: 0, q: '', many: 40 }; }, title: () => 'Transfers',
+  start(p) { p.s = { tab: p.args[0] === 'mine' ? 2 : 0, slug: '', kind: 0, q: '', many: 40 }; }, title: () => 'Transfers',
   view(p) {
     const s = p.s, ids = S.teams.map(t => t.id), head = h`${top('Transfers')}${tabs(names, s.tab, 'tab')}`, page = b => h`<div class="bg" style="--top:#063a08"></div><div class="scroll"><div class="page">${head}${b}</div></div>`;
     if (s.tab === 3) return page(h`<div style="height:6px"></div>${show(p.load('news', gossip, () => 600e3), storyList)}`);
     if (s.tab === 2 && !ids.length) return page(empty('Follow a team first', "Your teams' deals will show up here.", pill('Find teams', 'find')));
-    const l = (p.l = s.tab === 2 ? p.load('mine' + ids, async () => { const homes = [...new Set((await Promise.all(ids.map(homeOf))).filter(x => markets.some(m => m.slug === x)))], sets = [...new Set(homes.map(x => (topFive.includes(x) ? '' : x)))]; const got = await Promise.all((sets.length ? sets : [""]).map(marketOf)), out = got.flat().filter(m => ids.includes(m.fromId) || ids.includes(m.toId)); out.copied = got.find(x => x.copied)?.copied; return out; }) : p.load('m' + (topFive.includes(s.slug) ? '' : s.slug), () => marketOf(s.slug)));
+    const talk = s.tab === 2 && p.load('talk' + ids, () => teamNews(ids), () => 600e3).data, head2 = talk && talk.length > 0 && h`${heading('Latest talk')}${storyList(talk.slice(0, 4))}<div style="height:8px"></div>`;
+    const l = (p.l = s.tab === 2 ? p.load('mine' + ids, () => dealsOf(ids), () => 600e3) : p.load('m' + (topFive.includes(s.slug) ? '' : s.slug), () => marketOf(s.slug)));
     const chips = s.tab !== 2 && h`<div class="chips" data-keep="lg">${[{ slug: '', label: 'Top five' }, ...markets].map(m => pill(m.label, 'league:' + m.slug, { on: s.slug === m.slug }))}</div>`;
-    return page(h`${chips}${field(s.q)}<div style="padding:4px 8px">${tabs(['All', 'Bought', 'Free', 'Loans'], s.kind, 'kind')}</div>${shown(l, all => {
+    return page(h`${head2}${chips}${field(s.q)}<div style="padding:4px 8px">${tabs(['All', 'Bought', 'Free', 'Loans'], s.kind, 'kind')}</div>${shown(l, all => {
       if (!all.length && s.tab !== 2) return empty('No list yet', "There's no up-to-date list of this league's transfers. Try another league.");
       const q = bare(s.q), kind = [null, 'buy', 'free', 'loan'][s.kind]; let r = deals(all); if (s.tab !== 2) r = s.slug ? (x => (x.length ? x : r))(inLeague(r, s.slug)) : r.filter(m => topFive.includes(m.a?.home) || topFive.includes(m.b?.home));
       r = r.filter(m => (!kind || m.kind === kind) && (!q || bare(m.player + '|' + m.from + '|' + m.to + '|' + (m.a?.name || '') + '|' + (m.b?.name || '')).includes(q)));
       if (s.tab === 1) { r = r.filter(m => m.value).sort((a, b) => b.value - a.value); if (!r.length) return empty('No fees listed here', q ? 'Try a different name.' : "This league's list doesn't say what the deals cost."); return h`<p class="small" style="padding:4px 20px 8px">Only deals where the fee is known.</p><div class="panel">${r.slice(0, s.many).map(moveRow)}</div>${r.length > s.many && more}${source(all.copied)}`; }
       if (!r.length) return empty('No deals found', q ? 'Check the spelling, or try the club.' : 'Try another league or type of deal.');
-      const days = new Map(); for (const m of r.slice(0, s.many)) days.set(m.date, [...(days.get(m.date) || []), m]);
-      return h`${[...days].map(([d, ms]) => h`<div data-day="${d || 'x'}">${heading(d ? dayName(d) : 'Date not listed')}<div class="panel">${ms.map(moveRow)}</div></div>`)}${r.length > s.many && more}${source(all.copied)}`;
+      const quiet = !q && !kind && s.tab === 0 && r[0].date && Date.now() - new Date(r[0].date) > 30 * 864e5 && h`<div class="panel"><p class="small" style="padding:16px 18px 4px">No newer deals are listed here yet. They fill in as the next transfer window gets going.</p><div style="padding:8px 14px 16px">${pill("See today's rumours", 'tab:3')}</div></div>`; const days = new Map(); for (const m of r.slice(0, s.many)) days.set(m.date, [...(days.get(m.date) || []), m]);
+      return h`${quiet}${[...days].map(([d, ms]) => h`<div data-day="${d || 'x'}">${heading(d ? dayName(d) : 'Date not listed')}<div class="panel">${ms.map(moveRow)}</div></div>`)}${r.length > s.many && more}${source(all.copied)}`;
     })}`);
   },
   act: { ...dealActs(p => p.l?.data), tab(v, p) { Object.assign(p.s, { tab: +v, kind: 0, many: 40 }); }, kind(v, p) { p.s.kind = +v; p.s.many = 40; }, league(v, p) { p.s.slug = v; p.s.many = 40; }, find: () => nav(go('search')) },

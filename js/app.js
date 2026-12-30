@@ -6,6 +6,7 @@ import { home } from './home.js';
 import { game } from './match.js';
 import * as P from './pages.js';
 import { trade } from './market.js';
+import { dealsOf, whatsNew } from './moves.js';
 
 const defs = { '': home, match: game, comp: P.comp, team: P.club, player: P.person, compare: P.versus, news: P.news, transfers: trade, tv: P.tv, competitions: P.competitions, following: P.following, search: P.find, lineup: P.builder, settings: P.settings, welcome: P.welcome };
 const $ = s => document.querySelector(s), side = $('#side'), main = $('#main'), dialog = $('#sheet');
@@ -140,14 +141,29 @@ async function watch() {
   if (S.alerts.includes('pens')) await Promise.all(ms.filter(m => before.has(m.id) && m.phase === 'live').slice(0, 6).map(async m => { try { const { counts, out } = penalties(spots.get(m.id), await Feed.detail(m.id, true)); spots.set(m.id, counts); for (const [, t, b] of out) tell(t, b, m.id); } catch { /* next look */ } }));
   busy = ms.some(m => before.has(m.id) && soon(m));
 }
+// Transfers: headlines about your teams every quarter of an hour, the deals themselves every three hours.
+let trading = false;
+export async function trades(force) {
+  const ids = S.teams.map(t => t.id), n = Date.now(); if (trading || !ids.length || !(S.alerts.includes('moves') || S.alerts.includes('rumours')) || (!force && n - S.tradesAt < 15 * 60e3)) return;
+  trading = true; S.tradesAt = n; save();
+  try {
+    let all = null; if (S.alerts.includes('moves') && (force || n - S.dealsAt > 3 * 3600e3)) { all = await dealsOf(ids).catch(() => null); if (all?.copied) all = null; if (all) S.dealsAt = n; }
+    const said = new Set();
+    for (const t of S.teams.slice(0, 12)) {
+      const { rec, out } = whatsNew(S.trades[t.id], t, await Feed.news('all', t.id).catch(() => null), all); S.trades[t.id] = rec;
+      for (const [k, title, body] of out) if (S.alerts.includes(k) && !said.has(body)) { said.add(body); if (said.size < 5) tell(title, body, 'trade' + body, go('transfers', 'mine')); }
+    }
+    for (const id of Object.keys(S.trades)) if (!follows(id)) delete S.trades[id];
+    save();
+  } finally { trading = false; }
+}
 let busy = true, lastWatch = 0; const sw = navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null);
-async function tell(title, body, id) { if (document.visibilityState === 'visible') return toast(`${title}\n${body}`, 9000, go('match', id)); if (S.notify && self.Notification?.permission === 'granted') { const r = await sw; r?.showNotification(title, { body, tag: id + title, icon: 'icon-192.png', data: go('match', id) }); } }
-navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('#/match/')) nav(e.data.go); });
+async function tell(title, body, id, to = go('match', id)) { if (document.visibilityState === 'visible') return toast(`${title}\n${body}`, 9000, to); if (S.notify && self.Notification?.permission === 'granted') { const r = await sw; r?.showNotification(title, { body, tag: id + title, icon: 'icon-192.png', data: to }); } }
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && /^#\/(match|transfers)\//.test(e.data.go)) nav(e.data.go); });
 
-setInterval(() => { const n = Date.now(); if (n - lastWatch > (busy ? 30e3 : 300e3)) { lastWatch = n; watch(); } if (document.visibilityState !== 'visible') return; shown.side?.tick(n); shown.main?.tick(n); }, 4000);
+setInterval(() => { const n = Date.now(); if (n - lastWatch > (busy ? 30e3 : 300e3)) { lastWatch = n; watch(); trades(); } if (document.visibilityState !== 'visible') return; shown.side?.tick(n); shown.main?.tick(n); }, 4000);
 let day = today(); const wake = () => { if (document.visibilityState !== 'visible') return; if (day !== today()) { day = today(); first = ''; } all(); const n = Date.now(); shown.side?.tick(n); shown.main?.tick(n); };
 document.addEventListener('visibilitychange', wake); addEventListener('online', () => { net.offline = false; shown.side?.fresh(); shown.main?.fresh(); }); addEventListener('offline', () => { net.offline = true; all(); });
 export const redraw = all;
-
 Feed.leagues().then(l => { if (l.length) { Comps.set(l); all(); } }).catch(() => {});
 route();

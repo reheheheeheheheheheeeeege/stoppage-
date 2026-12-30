@@ -1,5 +1,5 @@
 // Transfers, read from Wikipedia's lists (CC BY-SA). Volunteers write them, so every field may be missing.
-import { bare, Feed } from './feed.js';
+import { bare, Feed, iso } from './feed.js';
 
 const name = (adj, end) => `List of ${adj} football transfers ${end}`;
 /** The leagues with a list worth reading. The first five are fetched together. */
@@ -13,7 +13,7 @@ export const topFive = markets.slice(0, 5).map(m => m.slug);
 /** The two windows of the season being played, newest last. */
 export function titles(adj, now = new Date()) {
   const y = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
-  if (!adj) return [`List of Major League Soccer transfers ${now.getFullYear()}`];
+  if (!adj) return [y, y + 1].map(x => `List of Major League Soccer transfers ${x}`);
   return [name(adj, `summer ${y}`), name(adj, `winter ${y}–${String(y + 1).slice(2)}`)];
 }
 
@@ -28,7 +28,7 @@ export async function pages(names) {
   if (Date.now() < quiet) throw new Error('waiting');
   let r; const rest = s => { quiet = Date.now() + 1000 * Math.min(600, Math.max(60, s || 0)); };
   // A refusal can arrive as a failed request, because the browser hides the reason.
-  try { r = await fetch('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', redirects: '1', format: 'json', formatversion: '2', origin: '*', maxage: '21600', smaxage: '21600', titles: names.join('|') })); } catch (e) { if (navigator.onLine) rest(); throw e; }
+  try { r = await fetch('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', redirects: '1', format: 'json', formatversion: '2', origin: '*', maxage: '10800', smaxage: '10800', titles: names.join('|') })); } catch (e) { if (navigator.onLine) rest(); throw e; }
   if (!r.ok) { rest(parseInt(r.headers.get('retry-after'))); throw new Error('Wikipedia answered ' + r.status); }
   const q = (await r.json()).query || {}, from = Object.fromEntries((q.redirects || []).map(x => [x.to, x.from]));
   return (q.pages || []).map(p => ({ title: from[p.title] || p.title, text: p.revisions?.[0]?.slots?.main?.content || '' })).filter(p => p.text);
@@ -158,8 +158,8 @@ const clubs = () => keep('clubs', async () => {
 });
 /** Deals from the lists of these leagues, newest first. */
 export const market = slugs => keep(slugs.join(), async () => {
-  const names = markets.filter(m => slugs.includes(m.slug)).flatMap(m => titles(m.adj)), [got, c] = await Promise.all([pages(names).then(t => ({ at: '', lists: t.map(x => read(x.text)) })).catch(e => saved(slugs).catch(() => { throw e; })), clubs()]), y = new Date().getFullYear() - (new Date().getMonth() >= 5 ? 0 : 1), early = `${y - 1}-11-01`;
-  const moves = merge(got.lists.filter(l => !stale(l, early)).flat().map(m => { const a = c.find(m.from), b = c.find(m.to); return { ...m, date: m.date >= early ? m.date : '', fromId: a?.id || '', toId: b?.id || '' }; }));
+  const names = markets.filter(m => slugs.includes(m.slug)).flatMap(m => titles(m.adj)), [got, c] = await Promise.all([pages(names).then(t => ({ at: '', lists: t.map(x => read(x.text)) })).catch(e => saved(slugs).catch(() => { throw e; })), clubs()]), y = new Date().getFullYear() - (new Date().getMonth() >= 5 ? 0 : 1), early = `${y - 1}-11-01`, late = iso(new Date(Date.now() + 60 * 864e5));
+  const moves = merge(got.lists.filter(l => !stale(l, early)).flat().map(m => { const a = c.find(m.from), b = c.find(m.to); return { ...m, date: m.date >= early && m.date <= late ? m.date : '', fromId: a?.id || '', toId: b?.id || '' }; }));
   moves.forEach((m, i) => { m.id = `${slugs[0]}-${i}`; m.a = c.byId.get(m.fromId); m.b = c.byId.get(m.toId); });
   moves.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); moves.copied = got.at; if (got.at) setTimeout(() => held.delete(slugs.join()), 10 * 60e3); return moves;
 });
@@ -168,3 +168,38 @@ export const marketOf = slug => market(!slug || topFive.includes(slug) ? topFive
 export const homeOf = async id => (await clubs()).byId.get(id)?.home || '';
 export const deals = l => l.filter(m => m.kind !== 'back' && m.kind !== 'over');
 export const inLeague = (l, slug) => l.filter(m => m.a?.home === slug || m.b?.home === slug);
+/** Deals of these teams only. */
+export async function dealsOf(ids) {
+  const homes = [...new Set((await Promise.all(ids.map(homeOf))).filter(x => markets.some(m => m.slug === x)))], sets = [...new Set(homes.map(x => (topFive.includes(x) ? '' : x)))];
+  const got = await Promise.all((sets.length ? sets : ['']).map(marketOf)), out = got.flat().filter(m => ids.includes(m.fromId) || ids.includes(m.toId)); out.copied = got.find(x => x.copied)?.copied; return out;
+}
+
+// ---- what's new for the teams you follow
+const about = /\btransfers?\b|\bsign(s|ed|ings?)?\b|\bloan(s|ed)?\b|\bbid\b|\bswap\b|\bjoin(s|ed|ing)?\b|\brelease clause\b/i, other = /\bnew (\S+ ){0,3}(contract|deal)\b|contract (extension|through|until)|another sign|\bsigns? (that|of)\b|naming rights|title bid|bid to (win|avoid|stay|beat|reach)/i;
+const settled = /\b(signs|signed|completes?|completed|seals?|sealed|unveils?)\b|\bjoin(s|ed)\b.*\b(from|on loan|transfer|deal)\b/i, unsure = /\?|\bto (sign|join|leave|move)\b|\b(could|should|would|may|might|must|set|wants?|eye|eyes|eyeing|rumou?rs?|near|close|agree|talks|hints?|demands?|sources|bid|tried|linked|budget|needs|window)\b/i;
+/** Is this headline about a player moving club, and does it read like a done deal? */
+export const isMove = t => about.test(t) && !other.test(t);
+export const isDone = t => isMove(t) && settled.test(t) && !unsure.test(t);
+/** Transfer stories about a team. One that names half the league isn't about anyone in particular. */
+export const teamTalk = (stories, id) => stories.filter(s => isMove(s.title) && s.teams.includes(id) && s.teams.length < 6);
+
+const DAY = 864e5, key = (m, id) => `${bare(m.player)}|${m.toId === id ? 'in' : 'out'}`;
+/** Compares the latest stories and deals with what was seen before. The first look at a team only takes notes, so nothing old is announced.
+    `stories` or `list` is null when it couldn't be fetched. Returns [kind, title, text] for each alert. */
+export function whatsNew(rec, team, stories, list, now = Date.now()) {
+  const r = { news: rec?.news || null, deals: rec?.deals || null, told: rec?.told || [] }, out = [];
+  if (stories) {
+    if (r.news) for (const s of teamTalk(stories, team.id)) if (!r.news.includes(s.id) && now - s.at < 3 * DAY) { const done = isDone(s.title); out.push([done ? 'moves' : 'rumours', `${team.short} transfer ${done ? 'news' : 'talk'}`, s.title]); if (done) r.told = [...r.told, bare(s.title)].slice(-30); }
+    r.news = [...new Set([...stories.map(s => s.id), ...(r.news || [])])].slice(0, 150);
+  }
+  if (list) {
+    const ours = deals(list).filter(m => (m.fromId === team.id) !== (m.toId === team.id));
+    if (r.deals) {
+      const fresh = ours.filter(m => !r.deals.includes(key(m, team.id)) && m.date && now - new Date(m.date) < 21 * DAY && !r.told.some(t => t.includes(bare(m.player.split(' ').pop()))));
+      if (fresh.length > 3) out.push(['moves', `${fresh.length} new deals at ${team.short}`, fresh.map(m => m.player).join(', ')]);
+      else for (const m of fresh) out.push(['moves', m.toId === team.id ? `${m.kind === 'loan' ? 'Loan signing' : 'New signing'} for ${team.short}` : `${m.player} leaves ${team.short}${m.kind === 'loan' ? ' on loan' : ''}`, `${m.player}, ${m.a?.short || m.from} to ${m.b?.short || m.to}${m.value ? `, ${m.fee}` : ''}`]);
+    }
+    r.deals = [...new Set([...(r.deals || []), ...ours.map(m => key(m, team.id))])];
+  }
+  return { rec: r, out };
+}
