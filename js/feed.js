@@ -78,7 +78,7 @@ export function match(e) {
   const events = list(c.details).map(d => {
     const w = list(d.athletesInvolved).length ? list(d.athletesInvolved) : list(d.participants).map(x => x.athlete).filter(Boolean), p = w[0] || {};
     const kind = d.ownGoal ? 'own' : d.scoringPlay && d.penaltyKick ? 'pen' : d.scoringPlay ? 'goal' : d.redCard ? 'red' : d.yellowCard ? 'yellow' : d.penaltyKick ? 'miss' : null;
-    return kind && { kind, minute: str(d.clock?.displayValue), teamId: str(d.team?.id), who: str(p.shortName) || str(p.displayName), other: '', whoId: str(p.id), text: '', shootout: !!d.shootout };
+    return kind && { kind, minute: str(d.clock?.displayValue), teamId: str(d.team?.id), who: str(p.shortName) || str(p.displayName), other: '', whoId: str(p.id), text: '', shootout: !!d.shootout, full: str(p.displayName) };
   }).filter(Boolean);
   const tv = [...new Set(list(c.broadcasts).flatMap(b => (Array.isArray(b.names) && b.names.length ? b.names : [b.media?.shortName])).filter(Boolean).map(String))];
   const lg = e.league;

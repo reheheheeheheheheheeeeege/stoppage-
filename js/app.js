@@ -1,7 +1,7 @@
 // Pages, moving between them, keeping scores fresh, alerts while open.
 import { Feed, net, today, iso } from './feed.js';
-import { h, S, save, flip, follows, empty, spin, pill, Comps, go, Kit, last, minute, icon } from './ui.js';
-import { minuteOf, GOALS } from './model.js';
+import { h, S, save, flip, follows, empty, spin, pill, Comps, go, Kit, last, icon, crest, thumb } from './ui.js';
+import { changes, dropped, lineups, penalties, player, reminder, video } from './alerts.js';
 import { home } from './home.js';
 import { game } from './match.js';
 import * as P from './pages.js';
@@ -100,46 +100,45 @@ document.addEventListener('touchend', e => {
 
 // ---- notices and alerts while the site is open
 export function toast(text, ms = 6000, to) { const d = document.createElement(to ? 'a' : 'div'); d.className = 'toast'; d.textContent = text; if (to) d.href = to; $('#toasts').append(d); setTimeout(() => d.remove(), ms); }
+/** An alert drawn on the page: mark, headline, lines, and the team's badge on the right. */
+function banner(title, body, to, team) {
+  const d = document.createElement(to ? 'a' : 'div'), flag = team?.logo?.includes('/countries/'); d.className = 'toast alert'; if (to) d.href = to;
+  d.innerHTML = h`<img class="app" src="icon-192.png" alt=""><span class="g1"><b>${title}</b><span>${body}</span></span>${team && h`<span class="${flag ? 'flag' : ''}">${crest(team.logo, 40)}</span>`}`; $('#toasts').append(d); setTimeout(() => d.remove(), 9000);
+}
 const before = new Map();
-const line = m => `${m.home.team.short} ${m.home.score || 0}-${m.away.score || 0} ${m.away.team.short}`, reds = m => m.events.filter(e => e.kind === 'red'), yellows = m => m.events.filter(e => e.kind === 'yellow');
-export function changes(o, m) {
-  const out = [], names = `${m.home.team.short} against ${m.away.team.short}`; if (!o) return out;
-  if (o.phase === 'before' && m.phase === 'live') out.push(['kickoff', 'Kick-off', names]);
-  if (m.scored && !S.hide) {
-    const who = s => { const e = [...m.events].reverse().find(x => x.teamId === s.team.id && GOALS.includes(x.kind) && !x.shootout); return e ? `\n${e.who} ${minute(e.minute)}${e.kind === 'pen' ? ', penalty' : e.kind === 'own' ? ', own goal' : ''}` : ''; };
-    for (const k of ['home', 'away']) if ((m[k].score || 0) > (o[k].score || 0)) out.push(['goals', `Goal for ${m[k].team.short}`, line(m) + who(m[k])]);
-    if ((m.home.score || 0) < (o.home.score || 0) || (m.away.score || 0) < (o.away.score || 0)) out.push(['goals', 'Goal ruled out', line(m)]);
-    if (reds(m).length > reds(o).length) { const r = reds(m).pop(); out.push(['cards', `Red card for ${(r.teamId === m.home.team.id ? m.home : m.away).team.short}`, `${r.who} ${minute(r.minute)}\n${line(m)}`]); }
-    const sent = reds(m).slice(reds(o).length).map(e => e.who), fresh = yellows(m).slice(yellows(o).length).filter(e => !sent.includes(e.who));
-    for (const s of [m.home, m.away]) { const g = fresh.filter(e => e.teamId === s.team.id); if (g.length) out.push(['yellow', `Yellow card for ${s.team.short}`, `${g.map(e => `${e.who} ${minute(e.minute)}`.trim()).join(', ')}\n${line(m)}`]); }
-    if (o.label !== 'Penalties' && m.phase === 'live' && m.label === 'Penalties') out.push(['final', 'Penalty shoot-out', line(m)]);
-    if (o.label !== 'Half time' && m.label === 'Half time') out.push(['final', 'Half time', line(m)]);
-    if (o.phase !== 'done' && m.phase === 'done') out.push(['final', m.label === 'Full time' ? m.label : `Full time after ${m.label.toLowerCase()}`, line(m) + (m.home.pens != null ? ` (${m.home.pens}-${m.away.pens} on penalties)` : '')]);
-  }
-  if (o.phase !== 'off' && m.phase === 'off') out.push(['final', m.label, names]); return out;
+const spots = new Map(), full = m => follows(m.home.team.id) || follows(m.away.team.id) || S.pinned.includes(m.id);
+/** The players you follow who could be in this match. */
+const playing = m => (S.alerts.includes('players') ? S.players.filter(p => (p.team && [m.home.team.name, m.away.team.name].includes(p.team)) || m.events.some(e => e.whoId === p.id)) : []);
+const soon = m => m.phase === 'live' || (m.phase === 'before' && m.date - Date.now() < 20 * 60e3 && Date.now() - m.date < 4 * 3600e3);
+const say = (l, m) => { for (const [k, title, body, team] of l) if (S.alerts.includes(k)) tell(title, body, m.id, undefined, team); };
+/** Things said once per match, remembered so opening the site again doesn't repeat them. */
+const once = (key, a, m) => { if (!a || !S.alerts.includes(a[0]) || S.told.includes(key)) return; S.told = [...S.told, key].slice(-80); save(); say([a], m); };
+/** Does the full match hold something the list of scores doesn't: lineups before it, or how a player of yours is doing? */
+function deep(m) {
+  const left = (m.date - Date.now()) / 60e3, men = playing(m);
+  if (m.phase === 'before') return left > -30 && left < 80 && ((S.alerts.includes('lineups') && full(m) && !S.told.includes('eleven' + m.id)) || men.some(p => !S.men[m.id + ':' + p.id]));
+  return m.phase === 'live' ? men.length > 0 : m.phase === 'done' && left > -300 && men.some(p => S.men[m.id + ':' + p.id] && !S.men[m.id + ':' + p.id].includes('rating'));
 }
-// Penalties given and missed are only in the full match feed, never in the list of scores.
-const words = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').split(/[^a-z]+/).filter(w => w.length > 3);
-export function penalties(o, d) {
-  const m = d.match, now = { given: d.lines.filter(l => l.text.startsWith('Penalty conceded by')).sort((a, b) => a.seq - b.seq), missed: d.events.filter(e => e.kind === 'miss' && !e.shootout), no: d.lines.filter(l => l.text.includes('Decision: No Penalty')).sort((a, b) => a.seq - b.seq) }, out = [];
-  const counts = { given: now.given.length, missed: now.missed.length, no: now.no.length }; if (!o || S.hide) return { counts, out };
-  const at = x => (x ? minute(x) : m.label), l = now.given.at(-1), taken = Math.max(-1, ...d.lines.filter(x => x.type.startsWith('penalty')).map(x => x.seq));
-  // One that has already been taken needs no warning: the goal or the miss says it.
-  if (counts.given > o.given && l.seq > taken) {
-    const by = l.text.slice(20).split(')')[0], cut = by.lastIndexOf('('), fit = s => words(by.slice(cut + 1)).filter(w => words(`${s.team.name} ${s.team.short}`).some(x => x.startsWith(w))).length, h = fit(m.home), a = fit(m.away);
-    out.push(['pens', h === a ? 'Penalty given' : `Penalty for ${(h > a ? m.away : m.home).team.short}`, `Given away by ${by.slice(0, cut).trim()} ${at(l.minute)}\n${line(m)}`]);
-  }
-  for (const e of now.missed.slice(o.missed)) out.push(['pens', `Penalty ${e.text.startsWith('Penalty saved') ? 'saved' : 'missed'}, ${(e.teamId === m.home.team.id ? m.home : m.away).team.short}`, `${e.who} ${at(e.minute)}\n${line(m)}`]);
-  if (counts.no > o.no) { const x = now.no.at(-1); out.push(['pens', 'No penalty after video review', `${x.text.split('No Penalty ')[1]?.replace(/\.$/, '') || ''} ${at(x.minute)}\n${line(m)}`]); }
-  return { counts, out };
+async function look(m, stars) {
+  const all = full(m), o = before.get(m.id);
+  if (all) { const review = dropped(o, m) && (await Feed.detail(m.id, true).then(video).catch(() => false)); say(changes(o, m, { stars, review, hide: S.hide }), m); before.set(m.id, m); once('soon' + m.id, reminder(m), m); }
+  const pens = all && m.phase === 'live' && S.alerts.includes('pens'); if (!pens && !deep(m)) return;
+  try {
+    const d = await Feed.detail(m.id, true);
+    if (pens) { const { counts, out } = penalties(spots.get(m.id), d, S.hide); spots.set(m.id, counts); say(out, m); }
+    if (all) once('eleven' + m.id, lineups(d), m);
+    const kind = { yellow: 'yellow', red: 'cards', miss: 'pens' };
+    // Goals and cards in a match you already get alerts for are not said twice.
+    for (const p of playing(m)) { const id = m.id + ':' + p.id, { keys, out } = player(S.men[id], d, p.id, k => all && S.alerts.includes(kind[k] || 'goals'), S.hide); if (keys) { delete S.men[id]; S.men[id] = keys; for (const k of Object.keys(S.men).slice(0, -40)) delete S.men[k]; save(); } say(out, m); }
+  } catch { /* next look */ }
 }
-const spots = new Map();
-const soon = m => m.phase === 'live' || (m.phase === 'before' && m.date - Date.now() < 5 * 60e3 && Date.now() - m.date < 4 * 3600e3);
-async function watch() {
-  if (!S.alerts.length || !(S.teams.length || S.pinned.length)) return; let ms; try { const t = today(), late = new Date().getHours() < 4 ? iso(new Date(Date.now() - 864e5)) : null; ms = (await Promise.all([t, late].filter(Boolean).map(d => Feed.day(d)))).flat(); } catch { return; }
-  for (const m of ms) if (follows(m.home.team.id) || follows(m.away.team.id) || S.pinned.includes(m.id)) { for (const [k, t, b] of changes(before.get(m.id), m)) if (S.alerts.includes(k)) tell(t, b, m.id); before.set(m.id, m); }
-  if (S.alerts.includes('pens')) await Promise.all(ms.filter(m => before.has(m.id) && m.phase === 'live').slice(0, 6).map(async m => { try { const { counts, out } = penalties(spots.get(m.id), await Feed.detail(m.id, true)); spots.set(m.id, counts); for (const [, t, b] of out) tell(t, b, m.id); } catch { /* next look */ } }));
-  busy = ms.some(m => before.has(m.id) && soon(m));
+let watching = false;
+export async function watch() {
+  if (watching || !S.alerts.length || !(S.teams.length || S.pinned.length || S.players.length)) return; watching = true;
+  try {
+    const late = new Date().getHours() < 4 ? iso(new Date(Date.now() - 864e5)) : null, ms = (await Promise.all([today(), late].filter(Boolean).map(d => Feed.day(d)))).flat().filter(m => full(m) || playing(m).length), stars = S.players.map(p => p.id);
+    await Promise.all(ms.sort((a, b) => full(b) - full(a)).slice(0, 12).map(m => look(m, stars))); busy = ms.some(soon);
+  } catch { /* next look */ } finally { watching = false; }
 }
 // Transfers: headlines about your teams every quarter of an hour, the deals themselves every three hours.
 let trading = false;
@@ -151,23 +150,24 @@ export async function trades(force) {
     const said = new Set();
     for (const t of S.teams.slice(0, 12)) {
       const { rec, out } = whatsNew(S.trades[t.id], t, await Feed.news('all', t.id).catch(() => null), all); S.trades[t.id] = rec;
-      for (const [k, title, body] of out) if (S.alerts.includes(k) && !said.has(body)) { said.add(body); if (said.size < 5) tell(title, body, 'trade' + body, go('transfers', 'mine')); }
+      for (const [k, title, body] of out) if (S.alerts.includes(k) && !said.has(body)) { said.add(body); if (said.size < 5) tell(title, body, 'trade' + body, go('transfers', 'mine'), t); }
     }
     for (const id of Object.keys(S.trades)) if (!follows(id)) delete S.trades[id];
     save();
   } finally { trading = false; }
 }
 let busy = true, lastWatch = 0; const sw = navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null);
-async function tell(title, body, id, to = go('match', id)) { if (document.visibilityState === 'visible') return toast(`${title}\n${body}`, 9000, to); if (S.notify && self.Notification?.permission === 'granted') { const r = await sw; r?.showNotification(title, { body, tag: id + title, icon: 'icon-192.png', data: to }); } }
+const badge = t => (/^https:/.test(t?.logo || '') ? thumb(t.logo, 192) : 'icon-192.png');
+async function tell(title, body, id, to = go('match', id), team) { if (document.visibilityState === 'visible') return banner(title, body, to, team); if (S.notify && self.Notification?.permission === 'granted') { const r = await sw; r?.showNotification(title, { body, tag: id + title + body, icon: badge(team), data: to }); } }
 /** A made-up goal, so you can see an alert without waiting for a match. Says how it went. */
 export async function tryOut() {
-  const t = S.teams[0], name = t?.short || 'Arsenal', title = `${name} scores!`, body = `12' Test goal\n${name} [1] - 0 Test team`;
-  const here = why => { toast(`${title}\n${body}`, 9000); return why; };
+  const team = S.teams[0] || { short: 'Arsenal', logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png' }, name = team.short, title = `${name} scores!`, body = `12' Test goal\n${name} [1] - 0 Test team`;
+  const here = why => { banner(title, body, '', team); return why; };
   if (!self.Notification || !navigator.serviceWorker) return here("Shown on this page. This browser doesn't do notifications");
   if (Notification.permission === 'default') await Notification.requestPermission();
   if (Notification.permission !== 'granted') return here("Shown on this page. Notifications are blocked in your browser's settings for this site");
-  const r = await sw; if (!r) return here('Shown on this page only'); const logo = t?.logo || 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png';
-  try { await r.showNotification(title, { body, tag: 'test', renotify: true, icon: /^https:/.test(logo) ? logo : 'icon-192.png', data: '#/settings' }); } catch { return here('Shown on this page only'); }
+  const r = await sw; if (!r) return here('Shown on this page only');
+  try { await r.showNotification(title, { body, tag: 'test', renotify: true, icon: badge(team), data: '#/settings' }); } catch { return here('Shown on this page only'); }
   return 'Sent. Look at your notifications';
 }
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && /^#\/(match|transfers)\//.test(e.data.go)) nav(e.data.go); });

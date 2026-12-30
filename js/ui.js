@@ -28,7 +28,7 @@ export const top = (title, end) => h`<header class="top">${round('Back', 'Back',
 
 // ---- crests: the version made for dark backgrounds, then the ordinary one, then a spare, then a plain shield
 const bad = new Set();
-const thumb = (u, px) => (u.startsWith('https://a.espncdn.com/') && !u.includes('/combiner') ? `https://a.espncdn.com/combiner/i?img=${u.slice(22)}&w=${px}&h=${px}` : u);
+export const thumb = (u, px) => (u.startsWith('https://a.espncdn.com/') && !u.includes('/combiner') ? `https://a.espncdn.com/combiner/i?img=${u.slice(22)}&w=${px}&h=${px}` : u);
 export function crest(url, s, spare = '', cls = '') {
   const t = [...(!url || url.includes('default') ? [] : url.includes('/500/') ? [url.replace('/500/', '/500-dark/'), url] : [url]), spare].filter(u => safe(u)).map(u => thumb(u, s > 60 ? 220 : 144)).filter(u => !bad.has(u));
   if (!t.length) return icon('Shield', s, 'var(--faint)', false, cls);
@@ -71,13 +71,15 @@ export const last = n => n.split(' ').pop();
 
 // ---- saved on this device only
 const starting = ['eng.1', 'esp.1', 'uefa.champions', 'usa.1', 'mex.1', 'eng.fa', 'eng.league_cup', 'esp.copa_del_rey', 'uefa.europa', 'uefa.europa.conf', 'concacaf.leagues.cup', 'ita.1', 'ger.1', 'fra.1', 'fifa.world'];
-const base = { teams: [], leagues: starting, players: [], pinned: [], closed: [], muted: [], elevens: [], seen: {}, welcomed: false, hide: false, odds: true, way: 0, alerts: ['kickoff', 'goals', 'pens', 'yellow', 'cards', 'final', 'moves'], alerts2: false, alerts3: false, trades: {}, tradesAt: 0, dealsAt: 0, notify: false };
+const base = { teams: [], leagues: starting, players: [], pinned: [], closed: [], muted: [], elevens: [], seen: {}, welcomed: false, hide: false, odds: true, way: 0, alerts: ['lineups', 'soon', 'kickoff', 'goals', 'pens', 'yellow', 'cards', 'final', 'players', 'moves'], alerts2: false, alerts3: false, alerts4: false, told: [], men: {}, trades: {}, tradesAt: 0, dealsAt: 0, notify: false };
 export const S = (() => { try { return { ...structuredClone(base), ...JSON.parse(localStorage.getItem('stoppage') || '{}') }; } catch { return structuredClone(base); } })();
 export const save = () => { try { localStorage.setItem('stoppage', JSON.stringify(S)); } catch { /* private window: settings last until it closes */ } };
 // Yellow cards and penalties came later: they start on, unless the alerts nearest to them were switched off.
 if (!S.alerts2) { S.alerts2 = true; for (const [k, near] of [['yellow', 'cards'], ['pens', 'goals']]) if (S.alerts.includes(near) && !S.alerts.includes(k)) S.alerts.push(k); save(); }
 // Transfers came later still, and start on for everyone.
 if (!S.alerts3) { S.alerts3 = true; if (!S.alerts.includes('moves')) S.alerts.push('moves'); save(); }
+// So do lineups, the reminder and your players.
+if (!S.alerts4) { S.alerts4 = true; for (const k of ['lineups', 'soon', 'players']) if (!S.alerts.includes(k)) S.alerts.push(k); save(); }
 export const flip = (key, v, id = x => x) => { const i = S[key].findIndex(x => id(x) === id(v)); if (i >= 0) S[key].splice(i, 1); else S[key].push(v); save(); };
 export const follows = id => S.teams.some(t => t.id === id);
 export const mine = m => follows(m.home.team.id) || follows(m.away.team.id);
