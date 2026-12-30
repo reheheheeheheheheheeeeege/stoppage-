@@ -1,7 +1,7 @@
 import { Feed, clear as clearFeed, today, shift, iso, dayOf, sideOf, otherOf, bare } from './feed.js';
 import { eleven } from './model.js';
 import { h, S, save, flip, follows, mine, Comps, Kit, crest, icon, round, pill, star, tabs, empty, heading, top, jersey, rate, dots, bigRow, storyList, statLine, dayName, monthName, shortDay, go } from './ui.js';
-import { redraw, show, lists, openSheet, closeSheet, nav, know, known, toast } from './app.js';
+import { redraw, show, lists, openSheet, closeSheet, nav, know, known, toast, tryOut } from './app.js';
 import { whyRating, sheetHead } from './match.js';
 import { shareEleven } from './share.js';
 import { clubDeals, dealActs, hasMarket } from './market.js';
@@ -143,13 +143,14 @@ export const settings = {
   view(p) {
     const can = 'Notification' in window && 'serviceWorker' in navigator, no = can && Notification.permission === 'denied';
     return plain(h`${top('Settings')}${heading('Matches')}<div class="panel" style="padding:6px 0">${sw('Hide scores', "For when you're watching later. Tap a match to reveal it.", S.hide, 'flag:hide')}${sw('Show betting odds', 'In a match, under Chances', S.odds, 'flag:odds')}</div>
-      ${heading('Alerts for your teams')}<div class="panel" style="padding:6px 0">${[['kickoff', 'Kick-off'], ['goals', 'Goals'], ['pens', 'Penalties'], ['yellow', 'Yellow cards'], ['cards', 'Red cards'], ['final', 'Half time and full time'], ['moves', 'Transfers'], ['rumours', 'Transfer rumours']].map(([k, t]) => sw(t, { pens: 'Given, missed or saved', moves: 'Players joining or leaving', rumours: 'Who might come or go, most days' }[k] || '', S.alerts.includes(k), 'alert:' + k))}${can && sw('Notify me in other tabs', no ? "Notifications are blocked for this site. You can allow them in your browser's site settings." : 'Works while Stoppage is still open somewhere in your browser', S.notify && Notification.permission === 'granted', 'notify')}</div><p class="tiny softc" style="padding:8px 22px 0">A website can only send alerts while it's open. For alerts with everything closed, use the Android app.</p>
+      ${heading('Alerts for your teams')}<div class="panel" style="padding:6px 0">${[['kickoff', 'Kick-off'], ['goals', 'Goals'], ['pens', 'Penalties'], ['yellow', 'Yellow cards'], ['cards', 'Red cards'], ['final', 'Half time and full time'], ['moves', 'Transfers'], ['rumours', 'Transfer rumours']].map(([k, t]) => sw(t, { pens: 'Given, missed or saved', moves: 'Players joining or leaving', rumours: 'Who might come or go, most days' }[k] || '', S.alerts.includes(k), 'alert:' + k))}${can && sw('Notify me in other tabs', no ? "Notifications are blocked for this site. You can allow them in your browser's site settings." : 'Works while Stoppage is still open somewhere in your browser', S.notify && Notification.permission === 'granted', 'notify')}${link('Send a test notification', p.s.test || 'Shows a made-up goal on this device', 'test')}</div><p class="tiny softc" style="padding:8px 22px 0">A website can only send alerts while it's open. For alerts with everything closed, use the Android app.</p>
       ${heading('Follow')}<div class="panel" style="padding:6px 0">${link('Teams and players', '', 'find')}${(S.muted.length > 0 || p.s.back) && link('Bring back hidden people', p.s.back ? 'Done' : 'Shows fan posts from everyone you hid', 'unmute')}${link('Clear saved scores', p.s.cleared ? 'Cleared' : 'Frees space and reloads everything', 'wipe')}</div>
       ${heading('About')}<div class="panel"><p class="softc" style="padding:18px;white-space:pre-line">Stoppage is a personal project. Scores, lineups, tables and news come from ESPN's public web feed, which isn't an official service and can change or stop. Player ratings, momentum, win chances and expected goals are this site's own estimates. Fan posts come from Bluesky's public search, which gets the two team names when you open Fans. Club names and crests belong to their clubs.
 
 It has no account, ads or tracking of its own. What you follow is saved in this browser only, so your phone and computer each keep their own list.</p></div>`);
   },
   act: { flag(v) { S[v] = !S[v]; save(); }, alert: v => flip('alerts', v), find: () => nav(go('search')), unmute(v, p) { S.muted = []; save(); p.s.back = true; }, wipe(v, p) { clearFeed(); p.s.cleared = true; },
+    async test(v, p) { p.s.test = 'Sending'; p.draw(); p.s.test = await tryOut(); p.draw(); },
     async notify(v, p) { if (S.notify && Notification.permission === 'granted') S.notify = false; else S.notify = (await Notification.requestPermission()) === 'granted'; save(); p.draw(); } },
 };
 

@@ -159,6 +159,17 @@ export async function trades(force) {
 }
 let busy = true, lastWatch = 0; const sw = navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null);
 async function tell(title, body, id, to = go('match', id)) { if (document.visibilityState === 'visible') return toast(`${title}\n${body}`, 9000, to); if (S.notify && self.Notification?.permission === 'granted') { const r = await sw; r?.showNotification(title, { body, tag: id + title, icon: 'icon-192.png', data: to }); } }
+/** A made-up goal, so you can see an alert without waiting for a match. Says how it went. */
+export async function tryOut() {
+  const t = S.teams[0], name = t?.short || 'Arsenal', title = `${name} scores!`, body = `12' Test goal\n${name} [1] - 0 Test team`;
+  const here = why => { toast(`${title}\n${body}`, 9000); return why; };
+  if (!self.Notification || !navigator.serviceWorker) return here("Shown on this page. This browser doesn't do notifications");
+  if (Notification.permission === 'default') await Notification.requestPermission();
+  if (Notification.permission !== 'granted') return here("Shown on this page. Notifications are blocked in your browser's settings for this site");
+  const r = await sw; if (!r) return here('Shown on this page only'); const logo = t?.logo || 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png';
+  try { await r.showNotification(title, { body, tag: 'test', renotify: true, icon: /^https:/.test(logo) ? logo : 'icon-192.png', data: '#/settings' }); } catch { return here('Shown on this page only'); }
+  return 'Sent. Look at your notifications';
+}
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && /^#\/(match|transfers)\//.test(e.data.go)) nav(e.data.go); });
 
 setInterval(() => { const n = Date.now(); if (n - lastWatch > (busy ? 30e3 : 300e3)) { lastWatch = n; watch(); trades(); } if (document.visibilityState !== 'visible') return; shown.side?.tick(n); shown.main?.tick(n); }, 4000);
